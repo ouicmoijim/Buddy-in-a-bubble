@@ -1,0 +1,11 @@
+# Videos (reference personnelle, non publiee)
+*.mp4
+
+# Compilation
+build/
+
+# Systeme et editeurs
+.vscode/
+Thumbs.db
+desktop.ini
+.DS_Store

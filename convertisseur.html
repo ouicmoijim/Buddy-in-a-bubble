@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Convertisseur - Afficheur 3D</title>
+<style>
+:root{--fond:#16181d;--carte:#20232a;--trait:#3a3f4a;--texte:#e9ebef;--doux:#a4abb8;--accent:#f2a541}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--texte);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 20px 48px;display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:28px}
+header{grid-column:1/-1}
+h1{margin:0;font-size:24px;font-weight:600}
+header p{margin:4px 0 0;color:var(--doux)}
+fieldset{border:1px solid var(--trait);border-radius:8px;background:var(--carte);margin:0 0 16px;padding:14px 16px 16px;min-width:0}
+legend{font-weight:600;padding:0 6px}
+.depot{display:block;position:relative;border:1.5px dashed var(--trait);border-radius:6px;padding:14px;cursor:pointer;color:var(--doux);overflow-wrap:anywhere}
+.depot:hover,.depot.survol,.depot:focus-within{border-color:var(--accent);color:var(--texte)}
+.depot b{color:var(--texte);font-weight:600}
+.depot input{position:absolute;opacity:0;width:1px;height:1px}
+.ligne{display:grid;grid-template-columns:150px 1fr 52px;gap:10px;align-items:center;margin-top:12px}
+.ligne output{text-align:right;color:var(--doux);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent)}
+select,button{font:inherit;color:var(--texte);background:var(--fond);border:1px solid var(--trait);border-radius:6px;padding:6px 12px}
+select{grid-column:2/-1;min-width:0}
+button{cursor:pointer}
+button:hover{border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.rot{grid-column:2/-1;display:flex;gap:8px;flex-wrap:wrap}
+.case{display:flex;gap:8px;align-items:center;margin-top:12px}
+aside{position:sticky;top:20px;align-self:start}
+#vue{display:block;width:100%;image-rendering:pixelated;border:12px solid #08090b;border-radius:10px;cursor:grab;touch-action:none}
+.aide{color:var(--doux);font-size:13px;margin:8px 0 12px}
+#generer{width:100%;background:var(--accent);border-color:var(--accent);color:#1c1406;font-weight:600;padding:11px;margin-top:12px}
+#generer:disabled{opacity:.5}
+#infos{color:var(--doux);font-size:14px;white-space:pre-line}
+#message{margin-top:10px;white-space:pre-line}
+#message.erreur{color:#ff9b8c}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}aside{position:static}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Convertisseur pour l'afficheur 3D</h1><p>Tout se passe sur ton ordinateur, rien n'est envoyé en ligne.</p></header>
+<div>
+<fieldset><legend>Objet</legend>
+<label class="depot" id="dObjet"><input type="file" id="fObjet" multiple accept=".glb,.obj,.mtl,.png,.jpg,.jpeg,.webp"><span id="nObjet"><b>Choisir ou déposer un fichier .glb</b><br>ou bien .obj + .mtl + textures, tous ensemble</span></label>
+<div class="ligne"><label for="taille">Taille à l'écran</label><input type="range" id="taille" min="25" max="100" value="60"><output></output></div>
+<div class="ligne"><label for="tris">Triangles maximum</label><input type="range" id="tris" min="500" max="8000" step="250" value="4000"><output></output></div>
+<div class="ligne"><label for="amb">Lumière ambiante</label><input type="range" id="amb" min="0" max="100" value="55"><output></output></div>
+<div class="ligne"><label for="texo">Textures</label><select id="texo"><option value="128">128 × 128</option><option value="256" selected>256 × 256</option></select></div>
+<div class="ligne"><span>Pivoter de 90°</span><div class="rot"><button data-axe="0">Basculer</button><button data-axe="1">Tourner</button><button data-axe="2">Pencher</button></div></div>
+<label class="case"><input type="checkbox" id="deux">Afficher les deux côtés des faces (si des parties disparaissent)</label>
+</fieldset>
+<fieldset><legend>Décor</legend>
+<label class="depot" id="dFond"><input type="file" id="fFond" accept="image/*"><span id="nFond"><b>Choisir ou déposer une image</b><br>panorama 360° (2:1) ou image normale</span></label>
+<div class="ligne"><label for="mode">Type d'image</label><select id="mode"><option value="auto">Automatique</option><option value="pano">Panorama 360°</option><option value="plat">Image normale (répétée en miroir)</option></select></div>
+<div class="ligne"><label for="cap">Rotation du décor</label><input type="range" id="cap" min="-180" max="180" value="0"><output></output></div>
+</fieldset>
+<div id="infos"></div>
+</div>
+<aside>
+<canvas id="vue" width="128" height="160" aria-label="Aperçu de l'écran"></canvas>
+<p class="aide">Glisse sur l'aperçu pour tourner le boîtier.</p>
+<button id="secouer">Secouer</button> <button id="recentrer">Recentrer</button>
+<button id="generer">Enregistrer assets.h</button>
+<div id="message" role="status"></div>
+</aside>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LOG = 8, N = 1 << LOG, W = 128, H = 160, FOCALE = 150;
+let source = null, imageFond = null, nomObjet = "demo", nomFond = "demo";
+let rot = [1,0,0, 0,1,0, 0,0,1], scene = null, fond = null;
+
+// ---------------- Lecture des modeles ----------------
+// Resultat : pos, nrm, uv (par coin de triangle), mat (par triangle), mats
+const lin2srgb = c => c <= .0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - .055;
+const ID4 = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+function mul4(a, b) {
+  const r = new Array(16).fill(0);
+  for (let c = 0; c < 4; c++) for (let l = 0; l < 4; l++) for (let k = 0; k < 4; k++) r[c*4+l] += a[k*4+l] * b[c*4+k];
+  return r;
+}
+function matNoeud(n) {
+  if (n.matrix) return n.matrix;
+  const [x,y,z,w] = n.rotation || [0,0,0,1], [a,b,c] = n.scale || [1,1,1], t = n.translation || [0,0,0];
+  return [(1-2*(y*y+z*z))*a, 2*(x*y+w*z)*a, 2*(x*z-w*y)*a, 0,
+          2*(x*y-w*z)*b, (1-2*(x*x+z*z))*b, 2*(y*z+w*x)*b, 0,
+          2*(x*z+w*y)*c, 2*(y*z-w*x)*c, (1-2*(x*x+y*y))*c, 0, t[0], t[1], t[2], 1];
+}
+async function lireGLB(buf) {
+  const dv = new DataView(buf);
+  if (buf.byteLength < 20 || dv.getUint32(0, true) !== 0x46546C67) throw Error("Ce fichier n'est pas un .glb valide.");
+  let p = 12, js = null, bin = null;
+  while (p + 8 <= buf.byteLength) {
+    const n = dv.getUint32(p, true), t = dv.getUint32(p + 4, true);
+    if (t === 0x4E4F534A) js = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, p + 8, n)));
+    else if (t === 0x004E4942 && !bin) bin = buf.slice(p + 8, p + 8 + n);
+    p += 8 + n;
+  }
+  if ((js.extensionsRequired || []).some(e => /draco|meshopt/i.test(e)))
+    throw Error("Modèle compressé : réexporte depuis Blender en décochant « Compression ».");
+  const LECT = {5120:["getInt8",1,127], 5121:["getUint8",1,255], 5122:["getInt16",2,32767], 5123:["getUint16",2,65535], 5125:["getUint32",4,1], 5126:["getFloat32",4,1]};
+  const NC = {SCALAR:1, VEC2:2, VEC3:3, VEC4:4, MAT4:16};
+  function lireVue(vue, decal, type, nc, count, norm) {
+    const v = js.bufferViews[vue], [get, sz, div] = LECT[type], st = v.byteStride || nc * sz;
+    const base = (v.byteOffset || 0) + (decal || 0), d = new DataView(bin), o = new Float64Array(count * nc);
+    for (let k = 0; k < count; k++) for (let c = 0; c < nc; c++) o[k*nc+c] = d[get](base + k*st + c*sz, true) / (norm ? div : 1);
+    return o;
+  }
+  const acces = i => {
+    const a = js.accessors[i], nc = NC[a.type];
+    const o = a.bufferView !== undefined ? lireVue(a.bufferView, a.byteOffset, a.componentType, nc, a.count, a.normalized) : new Float64Array(a.count * nc);
+    if (a.sparse) {
+      const s = a.sparse, ii = lireVue(s.indices.bufferView, s.indices.byteOffset, s.indices.componentType, 1, s.count);
+      const vv = lireVue(s.values.bufferView, s.values.byteOffset, a.componentType, nc, s.count, a.normalized);
+      ii.forEach((q, k) => { for (let c = 0; c < nc; c++) o[q*nc+c] = vv[k*nc+c]; });
+    }
+    return o;
+  };
+  const imgs = await Promise.all((js.images || []).map(async im => {
+    if (im.bufferView === undefined) return im.uri && im.uri.startsWith("data:") ? createImageBitmap(await (await fetch(im.uri)).blob()) : null;
+    const v = js.bufferViews[im.bufferView];
+    return createImageBitmap(new Blob([new Uint8Array(bin, v.byteOffset || 0, v.byteLength)], {type: im.mimeType}));
+  }));
+  const mats = (js.materials || []).map(m => {
+    const b = m.pbrMetallicRoughness || {};
+    let t = b.baseColorTexture, c = (b.baseColorFactor || [1,1,1]).slice(0, 3);
+    const e = m.emissiveFactor || [0,0,0], s = m.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1;
+    if (!t && m.emissiveTexture) { t = m.emissiveTexture; c = [1,1,1]; }
+    else if (!t) c = c.map((x, i) => Math.min(1, x + e[i] * s));
+    const tx = t && js.textures[t.index], src = tx ? (tx.source ?? tx.extensions?.EXT_texture_webp?.source) : undefined;
+    const tt = t?.extensions?.KHR_texture_transform;
+    return {img: src !== undefined ? imgs[src] : null, col: c.map(lin2srgb), jeu: tt?.texCoord ?? t?.texCoord ?? 0, tt};
+  });
+  mats.push({img: null, col: [.8,.8,.8], jeu: 0});
+  const monde = [], visite = [], s = {pos: [], nrm: [], uv: [], mat: [], mats};
+  const parcourir = (i, m) => {
+    const n = js.nodes[i];
+    monde[i] = mul4(m, matNoeud(n)); visite.push(i);
+    (n.children || []).forEach(c => parcourir(c, monde[i]));
+  };
+  (js.scenes ? js.scenes[js.scene || 0].nodes || [] : js.nodes.map((_, i) => i)).forEach(i => parcourir(i, ID4));
+  for (const i of visite) {
+    const n = js.nodes[i];
+    if (n.mesh === undefined) continue;
+    let os = null;
+    if (n.skin !== undefined) {
+      const k = js.skins[n.skin], ib = k.inverseBindMatrices !== undefined ? acces(k.inverseBindMatrices) : null;
+      os = k.joints.map((j, q) => mul4(monde[j] || ID4, ib ? Array.from(ib.subarray(q*16, q*16+16)) : ID4));
+    }
+    for (const pr of js.meshes[n.mesh].primitives) {
+      const mode = pr.mode ?? 4, at = pr.attributes;
+      if (mode < 4 || at.POSITION === undefined) continue;
+      const mi = pr.material ?? mats.length - 1, mt = mats[mi], P = acces(at.POSITION), Q = at.NORMAL !== undefined ? acces(at.NORMAL) : null;
+      const U = at["TEXCOORD_" + mt.jeu] !== undefined ? acces(at["TEXCOORD_" + mt.jeu]) : null;
+      const J = os && at.JOINTS_0 !== undefined ? acces(at.JOINTS_0) : null, G = J ? acces(at.WEIGHTS_0) : null;
+      const nv = P.length / 3;
+      let I = pr.indices !== undefined ? Array.from(acces(pr.indices)) : Array.from({length: nv}, (_, k) => k);
+      if (mode === 5) { const o = []; for (let k = 2; k < I.length; k++) k & 1 ? o.push(I[k-1], I[k-2], I[k]) : o.push(I[k-2], I[k-1], I[k]); I = o; }
+      if (mode === 6) { const o = []; for (let k = 2; k < I.length; k++) o.push(I[0], I[k-1], I[k]); I = o; }
+      const vp = new Float64Array(nv * 3), vn = new Float64Array(nv * 3);
+      let inverse = false;
+      for (let k = 0; k < nv; k++) {
+        let m = monde[i];
+        if (J) {
+          m = new Array(16).fill(0);
+          let tot = 0;
+          for (let c = 0; c < 4; c++) { const w = G[k*4+c]; if (w) { tot += w; const o = os[J[k*4+c]]; for (let q = 0; q < 16; q++) m[q] += o[q] * w; } }
+          if (!tot) m = ID4;
+        }
+        for (let c = 0; c < 3; c++) vp[k*3+c] = m[c]*P[k*3] + m[4+c]*P[k*3+1] + m[8+c]*P[k*3+2] + m[12+c];
+        // normales : matrice des cofacteurs (correcte meme avec une echelle non uniforme)
+        const f = [m[5]*m[10]-m[6]*m[9], m[6]*m[8]-m[4]*m[10], m[4]*m[9]-m[5]*m[8],
+                   m[9]*m[2]-m[10]*m[1], m[10]*m[0]-m[8]*m[2], m[8]*m[1]-m[9]*m[0],
+                   m[1]*m[6]-m[2]*m[5], m[2]*m[4]-m[0]*m[6], m[0]*m[5]-m[1]*m[4]];
+        // colonnes 0,1,2 de m ; f[0..2] = cofacteurs de la colonne 0, etc.
+        const det = m[0]*f[0] + m[1]*f[1] + m[2]*f[2], sg = det < 0 ? -1 : 1;
+        if (det < 0) inverse = true;
+        if (Q) for (let c = 0; c < 3; c++) vn[k*3+c] = sg * (f[c]*Q[k*3] + f[3+c]*Q[k*3+1] + f[6+c]*Q[k*3+2]);
+      }
+      for (let k = 0; k + 2 < I.length; k += 3) {
+        for (const q of inverse ? [I[k], I[k+2], I[k+1]] : [I[k], I[k+1], I[k+2]]) {
+          s.pos.push(vp[q*3], vp[q*3+1], vp[q*3+2]);
+          s.nrm.push(vn[q*3], vn[q*3+1], vn[q*3+2]);
+          let u = U ? U[q*2] : 0, v = U ? U[q*2+1] : 0;
+          if (mt.tt) {
+            const e = mt.tt.scale || [1,1], o = mt.tt.offset || [0,0], r = mt.tt.rotation || 0, a = u * e[0], b = v * e[1];
+            u = Math.cos(r)*a + Math.sin(r)*b + o[0]; v = -Math.sin(r)*a + Math.cos(r)*b + o[1];
+          }
+          s.uv.push(u, v);
+        }
+        s.mat.push(mi);
+      }
+    }
+  }
+  return s;
+}
+async function lireOBJ(fichiers) {
+  const obj = fichiers.find(f => /\.obj$/i.test(f.name)), base = n => n.split(/[\\/]/).pop().toLowerCase();
+  const mats = [], idx = new Map(), manque = new Set();
+  for (const f of fichiers.filter(f => /\.mtl$/i.test(f.name))) {
+    let m = null;
+    for (const brut of (await f.text()).split(/\r?\n/)) {
+      const l = brut.trim(), p = l.split(/\s+/);
+      if (p[0] === "newmtl") { m = {img: null, col: [.8,.8,.8]}; idx.set(l.slice(7).trim(), mats.push(m) - 1); }
+      else if (m && p[0] === "Kd" && !m.img) m.col = p.slice(1, 4).map(x => lin2srgb(+x));
+      else if (m && p[0] === "map_Kd") {
+        const t = fichiers.find(f => base(f.name) === base(l.slice(7).trim())) || fichiers.find(f => base(f.name) === base(p[p.length-1]));
+        if (t) { m.img = await createImageBitmap(t); m.col = [1,1,1]; } else manque.add(base(l.slice(7).trim()));
+      }
+    }
+  }
+  const s = {pos: [], nrm: [], uv: [], mat: [], mats}, v = [], vt = [], vn = [];
+  let mat = -1, gris = -1;
+  for (const brut of (await obj.text()).split(/\r?\n/)) {
+    const l = brut.trim(), p = l.split(/\s+/);
+    if (p[0] === "v") v.push(p.slice(1, 4).map(Number));
+    else if (p[0] === "vt") vt.push([+p[1], 1 - (+p[2] || 0)]);
+    else if (p[0] === "vn") vn.push(p.slice(1, 4).map(Number));
+    else if (p[0] === "usemtl") mat = idx.get(l.slice(7).trim()) ?? -1;
+    else if (p[0] === "f") {
+      if (mat < 0) { if (gris < 0) gris = mats.push({img: null, col: [.8,.8,.8]}) - 1; mat = gris; }
+      const c = p.slice(1).map(q => {
+        const [a, b, d] = q.split("/").map(Number), r = (t, i) => i ? t[i < 0 ? t.length + i : i - 1] : null;
+        return [r(v, a), r(vt, b) || [0,0], r(vn, d) || [0,0,0]];
+      });
+      for (let k = 2; k < c.length; k++) {
+        for (const q of [c[0], c[k-1], c[k]]) { s.pos.push(...q[0]); s.uv.push(...q[1]); s.nrm.push(...q[2]); }
+        s.mat.push(mat);
+      }
+    }
+  }
+  if (manque.size) s.avis = "Texture non fournie : " + [...manque].join(", ") + ". Sélectionne-la en même temps que le .obj.";
+  return s;
+}
+
+// ---------------- Preparation de l'objet ----------------
+function preparer(src, o) {
+  const n = src.mat.length;
+  if (!n) throw Error("Aucune face trouvée dans ce modèle.");
+  const P = new Float64Array(n * 9), Q = new Float64Array(n * 9);
+  for (let i = 0; i < n * 3; i++) for (let l = 0; l < 3; l++) for (let c = 0; c < 3; c++) {
+    P[i*3+l] += rot[l*3+c] * src.pos[i*3+c];
+    Q[i*3+l] += rot[l*3+c] * src.nrm[i*3+c];
+  }
+  const mi = [1e30,1e30,1e30], ma = [-1e30,-1e30,-1e30];
+  for (let i = 0; i < P.length; i++) { const k = i % 3; if (P[i] < mi[k]) mi[k] = P[i]; if (P[i] > ma[k]) ma[k] = P[i]; }
+  const ce = mi.map((x, k) => (x + ma[k]) / 2);
+  let r = 0;
+  for (let i = 0; i < P.length; i += 3) r = Math.max(r, Math.hypot(P[i]-ce[0], P[i+1]-ce[1], P[i+2]-ce[2]));
+  if (!(r > 0)) throw Error("Modèle vide ou de taille nulle.");
+  for (let i = 0; i < P.length; i++) P[i] = (P[i] - ce[i%3]) / r;
+
+  // Normales absentes : calculees et lissees par position
+  const nulle = i => Math.hypot(Q[i], Q[i+1], Q[i+2]) < 1e-12;
+  let sans = false;
+  for (let i = 0; i < Q.length && !sans; i += 3) sans = nulle(i);
+  if (sans) {
+    const som = new Map(), cle = i => Math.round(P[i]*1e5) + "," + Math.round(P[i+1]*1e5) + "," + Math.round(P[i+2]*1e5);
+    for (let a = 0; a < P.length; a += 9) {
+      const e = [0,1,2].map(k => P[a+3+k] - P[a+k]), f = [0,1,2].map(k => P[a+6+k] - P[a+k]);
+      const c = [e[1]*f[2]-e[2]*f[1], e[2]*f[0]-e[0]*f[2], e[0]*f[1]-e[1]*f[0]];
+      for (let q = 0; q < 9; q += 3) { const k = cle(a+q), m = som.get(k) || [0,0,0]; for (let j = 0; j < 3; j++) m[j] += c[j]; som.set(k, m); }
+    }
+    for (let i = 0; i < Q.length; i += 3) if (nulle(i)) { const m = som.get(cle(i)); for (let j = 0; j < 3; j++) Q[i+j] = m[j]; }
+  }
+  let coins = [];   // c : 3 x [x,y,z, nx,ny,nz, u,v] ; m : materiau
+  for (let t = 0; t < n; t++) {
+    const c = [];
+    for (let q = 0; q < 3; q++) {
+      const i = t*9 + q*3, k = (t*3+q)*2, l = Math.hypot(Q[i], Q[i+1], Q[i+2]) || 1;
+      c.push([P[i], P[i+1], P[i+2], Q[i]/l, Q[i+1]/l, Q[i+2]/l, src.uv[k], src.uv[k+1]]);
+    }
+    coins.push({c, m: src.mat[t]});
+  }
+
+  // Simplification : fusion des sommets proches, avec la grille la plus fine qui tient dans le budget
+  const regrouper = g => {
+    const cel = new Map(), id = [];
+    for (const T of coins) for (const c of T.c) {
+      const k = Math.round(c[0]*g) + "," + Math.round(c[1]*g) + "," + Math.round(c[2]*g);
+      let e = cel.get(k);
+      if (!e) cel.set(k, e = {i: cel.size, s: [0,0,0], n: 0});
+      for (let j = 0; j < 3; j++) e.s[j] += c[j];
+      e.n++; id.push(e);
+    }
+    const vus = new Set(), out = [];
+    coins.forEach((T, t) => {
+      const e = [id[t*3], id[t*3+1], id[t*3+2]], [a, b, c] = e.map(x => x.i);
+      if (a === b || b === c || a === c) return;
+      const m = Math.min(a, b, c), k = (a === m ? [a,b,c] : b === m ? [b,c,a] : [c,a,b]).join();
+      if (vus.has(k)) return;
+      vus.add(k);
+      out.push({m: T.m, c: e.map((x, q) => [x.s[0]/x.n, x.s[1]/x.n, x.s[2]/x.n, ...T.c[q].slice(3)])});
+    });
+    return out;
+  };
+  if (coins.length > o.tris) {
+    let bas = 2, haut = 600, best = [];
+    for (let k = 0; k < 11; k++) {
+      const g = Math.sqrt(bas * haut), c = regrouper(g);
+      if (c.length > o.tris) haut = g; else { bas = g; if (c.length > best.length) best = c; }
+    }
+    coins = best;
+    if (!coins.length) throw Error("Impossible de simplifier autant : augmente le nombre de triangles.");
+  }
+
+  // Les grandes faces sont decoupees (sinon la texture se deformerait avec la perspective)
+  const longue = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]) > .5, mil = (a, b) => a.map((x, i) => (x + b[i]) / 2);
+  for (let passe = 0; passe < 6; passe++) {
+    const out = [];
+    let fait = false;
+    for (const T of coins) {
+      let [a, b, c] = T.c, k = [longue(a,b), longue(b,c), longue(c,a)];
+      const nb = k[0] + k[1] + k[2], tri = (...c) => out.push({m: T.m, c});
+      const tourne = () => { [a, b, c] = [b, c, a]; k = [k[1], k[2], k[0]]; };
+      if (!nb) { out.push(T); continue; }
+      fait = true;
+      if (nb === 3) { const x = mil(a,b), y = mil(b,c), z = mil(c,a); tri(a,x,z); tri(x,b,y); tri(z,y,c); tri(x,y,z); }
+      else if (nb === 1) { while (!k[0]) tourne(); const x = mil(a,b); tri(a,x,c); tri(x,b,c); }
+      else { while (k[2]) tourne(); const x = mil(a,b), y = mil(b,c); tri(x,b,y); tri(a,x,y); tri(a,y,c); }
+    }
+    if (!fait || out.length > o.tris) break;
+    coins = out;
+  }
+
+  // Sommets indexes par position + normale grossiere, normales moyennees
+  const tab = new Map(), S = [], T = [], utiles = [...new Set(coins.map(t => t.m))];
+  if (utiles.length > 255) throw Error("Trop de matériaux (255 maximum).");
+  for (const t of coins) {
+    const ix = t.c.map(c => {
+      const l = Math.hypot(c[3], c[4], c[5]) || 1, p = c.slice(0, 3).map(x => Math.round(x * 4096));
+      const k = p.join() + "," + c.slice(3, 6).map(x => Math.round(x / l * 2)).join();
+      let i = tab.get(k);
+      if (i === undefined) { i = S.length; tab.set(k, i); S.push([...p, 0, 0, 0]); }
+      for (let q = 0; q < 3; q++) S[i][3+q] += c[3+q] / l;
+      return i;
+    });
+    const [u, v] = [6, 7].map(k => {
+      const x = t.c.map(c => c[k]), b = Math.floor(Math.min(...x) + 1e-6);
+      const e = x.map(y => Math.max(0, Math.min(65535, Math.round((y - b) * 4096))));
+      // une coordonnee pile sur 1.0 retomberait sur le bord oppose
+      return Math.max(...e) === 4096 ? e.map(y => Math.min(y, 4092)) : e;
+    });
+    T.push([...ix, u[0], v[0], u[1], v[1], u[2], v[2], utiles.indexOf(t.m)]);
+  }
+  for (const s of S) { const l = Math.hypot(s[3], s[4], s[5]) || 1; for (let q = 3; q < 6; q++) s[q] = Math.round(s[q] / l * 127); }
+  if (S.length > 12000) throw Error("Trop de sommets pour la mémoire de l'ESP32 (" + S.length + ") : baisse le nombre de triangles.");
+  return {S, T, mats: utiles.map(i => texture(src.mats[i], o.tex)), origine: n};
+}
+const v565 = (r, g, b) => (Math.min(31, r) << 11) | (Math.min(63, g) << 5) | Math.min(31, b);
+const BAYER = [0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5];
+function vers565(r, g, b, x, y) {
+  const d = (BAYER[(y & 3) * 4 + (x & 3)] + .5) / 16;
+  return v565(Math.floor(r*31/255 + d), Math.floor(g*63/255 + d), Math.floor(b*31/255 + d));
+}
+function texture(m, max) {
+  const c = m.col.map(x => Math.max(0, Math.min(1, x)));
+  if (!m.img) return {l: 0, h: 0, px: Uint16Array.of(v565(Math.round(c[0]*31), Math.round(c[1]*63), Math.round(c[2]*31)))};
+  const p2 = x => Math.max(2, Math.min(Math.log2(max), Math.round(Math.log2(x))));
+  const l = p2(m.img.width), h = p2(m.img.height), w = 1 << l, k = 1 << h;
+  const d = reduire(m.img, w, k).getImageData(0, 0, w, k).data, px = new Uint16Array(w * k);
+  for (let y = 0; y < k; y++) for (let x = 0; x < w; x++) { const i = (y*w+x)*4; px[y*w+x] = vers565(d[i]*c[0], d[i+1]*c[1], d[i+2]*c[2], x, y); }
+  return {l, h, px};
+}
+function reduire(img, w, h) {
+  let cw = img.width, ch = img.height, s = img, g;
+  do {
+    cw = Math.max(w, cw >> 1); ch = Math.max(h, ch >> 1);
+    const c = document.createElement("canvas");
+    c.width = cw; c.height = ch;
+    g = c.getContext("2d", {willReadFrequently: true});
+    g.imageSmoothingQuality = "high";
+    g.drawImage(s, 0, 0, cw, ch);
+    s = c;
+  } while (cw > w || ch > h);
+  return g;
+}
+
+// ---------------- Decor -> 6 faces de cube ----------------
+function preparerFond(img, mode, capDeg) {
+  const ratio = img.width / img.height, pano = mode === "pano" || (mode === "auto" && Math.abs(ratio - 2) < .05);
+  const w = 1024, h = pano ? 512 : Math.max(16, Math.min(1024, Math.round(w / ratio)));
+  const d = reduire(img, w, h).getImageData(0, 0, w, h).data;
+  // Image normale : repetee en miroir autour de toi, puis fondue vers sa couleur de bord en haut et en bas
+  const rep = pano ? 1 : 2 * Math.max(1, Math.ceil(1 / ratio - .01)), angH = 2 * Math.PI / rep / ratio;
+  const bord = [0, h-1].map(y => { const m = [0,0,0]; for (let x = 0; x < w; x++) for (let k = 0; k < 3; k++) m[k] += d[(y*w+x)*4+k] / w; return m; });
+  const out = new Uint16Array(6 * N * N), c0 = capDeg / 360;
+  const lire = (X, Y, Z, acc) => {
+    let u = .5 + Math.atan2(X, -Z) / (2 * Math.PI) + c0, v, f = 0;
+    const lat = Math.asin(Y / Math.hypot(X, Y, Z));
+    u -= Math.floor(u);
+    if (pano) v = .5 - lat / Math.PI;
+    else {
+      u = u * rep + .5;
+      const k = Math.floor(u);
+      u -= k;
+      if ((k - (rep >> 1)) & 1) u = 1 - u;
+      v = .5 - lat / angH;
+      f = Math.max(0, Math.min(1, Math.max(-v, v - 1) * angH / .5));
+    }
+    const x = u*w - .5, y = Math.max(0, Math.min(h-1, v*h - .5)), x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, y1 = Math.min(h-1, y0+1);
+    const bx = q => pano ? (q + w) % w : Math.max(0, Math.min(w-1, q));
+    const a = (y0*w+bx(x0))*4, b = (y0*w+bx(x0+1))*4, c = (y1*w+bx(x0))*4, e = (y1*w+bx(x0+1))*4, m = bord[v < .5 ? 0 : 1];
+    for (let k = 0; k < 3; k++) acc[k] += ((d[a+k]*(1-fx) + d[b+k]*fx)*(1-fy) + (d[c+k]*(1-fx) + d[e+k]*fx)*fy)*(1-f) + m[k]*f;
+  };
+  for (let f = 0; f < 6; f++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const acc = [0,0,0];
+    for (const [ox, oy] of [[.25,.25],[.75,.25],[.25,.75],[.75,.75]]) {
+      const s = (x+ox)/N*2 - 1, t = (y+oy)/N*2 - 1;
+      const D = [[1,-t,-s], [-1,-t,s], [s,1,t], [s,-1,-t], [s,-t,1], [-s,-t,-1]][f];
+      lire(D[0], D[1], D[2], acc);
+    }
+    out[(f*N+y)*N+x] = vers565(acc[0]/4, acc[1]/4, acc[2]/4, x, y);
+  }
+  return out;
+}
+
+// ---------------- Meme moteur que rendu.h ----------------
+const image565 = new Uint16Array(W * H), zbuf = new Uint16Array(W * H);
+function dessinerFond(R) {
+  let o = 0;
+  const d = [0,0,0];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    for (let i = 0; i < 3; i++) d[i] = R[i][0]*(x+.5-W/2) - R[i][1]*(y+.5-H/2) - R[i][2]*FOCALE;
+    const [X, Y, Z] = d, ax = Math.abs(X), ay = Math.abs(Y), az = Math.abs(Z);
+    let f, s, t, m;
+    if (ax >= ay && ax >= az) { m = ax; t = -Y; if (X > 0) { f = 0; s = -Z; } else { f = 1; s = Z; } }
+    else if (ay >= az) { m = ay; s = X; if (Y > 0) { f = 2; t = Z; } else { f = 3; t = -Z; } }
+    else { m = az; t = -Y; if (Z > 0) { f = 4; s = X; } else { f = 5; s = -X; } }
+    const u = Math.min(N-1, ((s/m+1)*N/2) | 0), v = Math.min(N-1, ((t/m+1)*N/2) | 0);
+    image565[o++] = fond[(f*N+v)*N+u];
+  }
+}
+function dessinerObjet(M, cx, cy, o) {
+  zbuf.fill(65535);
+  const foc = o.taille * 64, L = [-.4,.6,.7], lo = [0,1,2].map(i => M[0][i]*L[0] + M[1][i]*L[1] + M[2][i]*L[2]), amb = o.amb / 100, pr = [];
+  for (const s of scene.S) {
+    const [x, y, z0] = M.map(m => m[0]*s[0] + m[1]*s[1] + m[2]*s[2]), z = 16384 - z0;
+    const n = Math.max(0, Math.min(1, .5 + (lo[0]*s[3] + lo[1]*s[4] + lo[2]*s[5]) / 254));
+    pr.push([Math.trunc(cx + x*foc/z), Math.trunc(cy - y*foc/z), z, (amb + (1-amb)*n) * 32]);
+  }
+  const hg = (p, q) => q[1] < p[1] || (q[1] === p[1] && q[0] > p[0]) ? 0 : 1;
+  for (const T of scene.T) {
+    let A = pr[T[0]], B = pr[T[1]], C = pr[T[2]], ub = T[5], vb = T[6], uc = T[7], vc = T[8];
+    let ar = (B[0]-A[0])*(C[1]-A[1]) - (B[1]-A[1])*(C[0]-A[0]);
+    if (ar < 0) { [B, C, ub, vb, uc, vc] = [C, B, uc, vc, ub, vb]; ar = -ar; } else if (!ar || !o.deux) continue;
+    const x0 = Math.max(0, (Math.min(A[0],B[0],C[0])+7) >> 4), x1 = Math.min(W-1, (Math.max(A[0],B[0],C[0])-8) >> 4);
+    const y0 = Math.max(0, (Math.min(A[1],B[1],C[1])+7) >> 4), y1 = Math.min(H-1, (Math.max(A[1],B[1],C[1])-8) >> 4);
+    const m = scene.mats[T[9]], mu = (1 << m.l) - 1, mv = (1 << m.h) - 1, b0 = hg(A,B), b1 = hg(B,C), b2 = hg(C,A);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const X = x*16+8, Y = y*16+8, e = (p, q) => (q[0]-p[0])*(Y-p[1]) - (q[1]-p[1])*(X-p[0]), c = e(A,B), a = e(B,C), b = e(C,A);
+      if (c < b0 || a < b1 || b < b2) continue;
+      const i = (a*A[2] + b*B[2] + c*C[2]) / ar, k = y*W + x;
+      if (i >= zbuf[k]) continue;
+      zbuf[k] = i;
+      const u = (a*T[3] + b*ub + c*uc) / ar, v = (a*T[4] + b*vb + c*vc) / ar, n = Math.min(32, ((a*A[3] + b*B[3] + c*C[3]) / ar) | 0);
+      const p = m.px[(((v*(mv+1)/4096) & mv) << m.l) + ((u*(mu+1)/4096) & mu)];
+      image565[k] = ((p >> 11)*n >> 5) << 11 | ((p >> 5 & 63)*n >> 5) << 5 | ((p & 31)*n >> 5);
+    }
+  }
+}
+
+// ---------------- Meme physique que mouvement.h ----------------
+const qm = (a, b) => [a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3], a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2], a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1], a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]];
+const qc = q => [q[0], -q[1], -q[2], -q[3]], qn = q => { const l = Math.hypot(...q); return q.map(x => x / l); };
+const matrice = ([w,x,y,z]) => [[1-2*(y*y+z*z), 2*(x*y-w*z), 2*(x*z+w*y)], [2*(x*y+w*z), 1-2*(x*x+z*z), 2*(y*z-w*x)], [2*(x*z-w*y), 2*(y*z+w*x), 1-2*(x*x+y*y)]];
+let boitier = [1,0,0,0], q = [1,0,0,0], w = [0,0,0], capO = 0, temps = 0, avant = 0;
+function physique(dt) {
+  temps += dt;
+  const R = matrice(boitier), f = R.map(l => -l[2]);
+  if (f[0]*f[0] + f[2]*f[2] > .1) {
+    let e = Math.atan2(-f[0], -f[2]) - capO;
+    e -= 2*Math.PI * Math.round(e / 2 / Math.PI);
+    capO += e * (1 - Math.exp(-dt / 1.2));
+  }
+  const p = Math.asin(Math.max(-1, Math.min(1, f[1]))) * .4, h = dt / 4;
+  const cible = qm([Math.cos(capO/2), 0, Math.sin(capO/2), 0], [Math.cos(p/2), Math.sin(p/2), 0, 0]);
+  for (let i = 0; i < 4; i++) {
+    let e = qm(cible, qc(q));
+    if (e[0] < 0) e = e.map(x => -x);
+    w = w.map((x, k) => x + (e[k+1]*80 - x*5) * h);
+    q = qn(qm([1, w[0]*h/2, w[1]*h/2, w[2]*h/2], q));
+  }
+}
+const options = () => ({taille: +$("taille").value, tris: +$("tris").value, amb: +$("amb").value, tex: +$("texo").value, deux: $("deux").checked});
+function rendre() {
+  dessinerFond(matrice(boitier));
+  dessinerObjet(matrice(qn(qm(qc(boitier), q))), W*8, H*8 - Math.sin(temps*2)*40, options());
+  const c = $("vue").getContext("2d"), im = c.createImageData(W, H);
+  for (let i = 0; i < W*H; i++) {
+    const p = image565[i];
+    im.data[i*4] = (p >> 11)*255/31; im.data[i*4+1] = (p >> 5 & 63)*255/63; im.data[i*4+2] = (p & 31)*255/31; im.data[i*4+3] = 255;
+  }
+  c.putImageData(im, 0, 0);
+}
+function boucle(t) {
+  const dt = Math.min(.05, (t - avant) / 1000);
+  avant = t;
+  if (scene && fond) { physique(dt); rendre(); }
+  requestAnimationFrame(boucle);
+}
+
+// ---------------- Demo : petit robot et planete au crepuscule ----------------
+function demoObjet() {
+  const s = {pos: [], nrm: [], uv: [], mat: [], mats: []}, coul = (r, g, b) => s.mats.push({img: null, col: [r,g,b]}) - 1;
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d"), ov = (x, y, a, b) => { g.beginPath(); g.ellipse(x, y, a, b, 0, 0, 7); g.fill(); };
+  g.fillStyle = "#f4f1e8"; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = "#1d2440"; g.beginPath(); g.roundRect(78, 88, 100, 66, 28); g.fill();
+  g.fillStyle = "#6ff2ff"; ov(107, 116, 8, 13); ov(149, 116, 8, 13);
+  g.strokeStyle = "#6ff2ff"; g.lineWidth = 4; g.beginPath(); g.arc(128, 130, 9, .3, 2.84); g.stroke();
+  g.fillStyle = "#ff9aa8"; ov(92, 134, 6, 4); ov(164, 134, 6, 4);
+  g.fillStyle = "#ff8a3d"; g.fillRect(0, 30, 256, 12);
+  const tete = s.mats.push({img: c, col: [1,1,1]}) - 1, blanc = coul(.95,.94,.9), orange = coul(1,.5,.2), gris = coul(.35,.4,.55), cyan = coul(.4,.95,1);
+  function boule(x, y, z, a, b, d, m, nu = 16, nv = 10) {
+    const pt = (i, j) => {
+      const t = i/nu*2*Math.PI, p = j/nv*Math.PI, n = [-Math.sin(t)*Math.sin(p), Math.cos(p), -Math.cos(t)*Math.sin(p)];
+      return [[x+n[0]*a, y+n[1]*b, z+n[2]*d], [n[0]/a, n[1]/b, n[2]/d], [i/nu, j/nv]];
+    };
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const A = pt(i,j), B = pt(i,j+1), C = pt(i+1,j+1), D = pt(i+1,j);
+      for (const T of j === 0 ? [[A,B,C]] : j === nv-1 ? [[A,B,D]] : [[A,B,C],[A,C,D]]) {
+        for (const q of T) { s.pos.push(...q[0]); s.nrm.push(...q[1]); s.uv.push(...q[2]); }
+        s.mat.push(m);
+      }
+    }
+  }
+  boule(0,1,0, .95,.82,.85, tete, 28, 18); boule(0,-.2,0, .5,.55,.4, blanc); boule(0,-.12,.3, .2,.2,.14, orange);
+  for (const k of [-1, 1]) {
+    boule(k*.6,-.1,.05, .17,.38,.17, gris, 12, 8); boule(k*.25,-.82,.06, .2,.32,.26, gris, 12, 8); boule(k*.97,1,0, .14,.26,.26, orange, 12, 8);
+  }
+  boule(0,1.95,0, .05,.22,.05, gris, 8, 6); boule(0,2.2,0, .13,.13,.13, cyan, 12, 8);
+  return s;
+}
+function demoFond() {
+  const c = document.createElement("canvas");
+  c.width = 2048; c.height = 1024;
+  const g = c.getContext("2d"), d = g.createLinearGradient(0, 0, 0, 620);
+  let a = 7;
+  const al = () => (a = (a * 16807) % 2147483647) / 2147483647;
+  [[0,"#1b1446"],[.45,"#5a2f92"],[.75,"#d65a9c"],[1,"#ffb27a"]].forEach(x => d.addColorStop(...x));
+  g.fillStyle = d; g.fillRect(0, 0, 2048, 1024);
+  for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(255,255,255,${.3+al()*.7})`; const r = 1 + al()*2; g.fillRect(al()*2048, al()*330, r, r); }
+  const planete = (x, y, r, c1, c2) => {
+    const q = g.createRadialGradient(x-r*.4, y-r*.4, r*.1, x, y, r);
+    q.addColorStop(0, c1); q.addColorStop(1, c2); g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  };
+  planete(760, 330, 90, "#ffe2b0", "#e0704f");
+  g.strokeStyle = "#ffd9a8"; g.lineWidth = 9; g.beginPath(); g.ellipse(760, 330, 160, 32, -.3, 0, 7); g.stroke();
+  planete(1650, 250, 48, "#c8f3ff", "#4a7fc9");
+  [["#8a3c8f",560,60],["#55276f",610,45],["#2f1a4d",670,30]].forEach(([f, y, h], n) => {
+    g.fillStyle = f; g.beginPath(); g.moveTo(0, 1024);
+    for (let x = 0; x <= 2048; x += 8) { const t = x/2048*2*Math.PI; g.lineTo(x, y - h*(Math.sin(t*(3+n)) + .5*Math.sin(t*(8+3*n)+n) + .25*Math.sin(t*21+n))); }
+    g.lineTo(2048, 1024); g.fill();
+  });
+  for (let i = 0; i < 45; i++) {
+    const x = al()*2000+20, y = 760+al()*180, r = 8+al()*26;
+    g.fillStyle = "#24133d"; g.beginPath(); g.ellipse(x, y, r*1.6, r*.5, 0, 0, 7); g.fill();
+    g.strokeStyle = "#6b3a8c"; g.lineWidth = 2; g.stroke();
+  }
+  return c;
+}
+
+// ---------------- Generation de assets.h ----------------
+const tailleFlash = () => fond.length*2 + scene.S.length*10 + scene.T.length*20 + scene.mats.reduce((a, m) => a + m.px.length*2, 0);
+function genererAssets() {
+  const o = options(), propre = s => s.replace(/[^\w .\-]/g, "_");
+  const bloc = a => { const l = []; for (let i = 0; i < a.length; i += 32) l.push(a.subarray(i, i+32).join(",")); return l.join(",\n"); };
+  const liste = t => t.map(s => "{" + s.join(",") + "}").join(",\n");
+  return `// Fichier genere par convertisseur.html - ne pas modifier a la main
+// Objet : ${propre(nomObjet)} - Decor : ${propre(nomFond)}
+#pragma once
+#include "types3d.h"
+#define TAILLE_OBJET ${o.taille}
+#define AMBIANCE ${o.amb}
+#define DEUX_COTES ${o.deux ? 1 : 0}
+#define FOND_LOG2 ${LOG}
+#define NB_SOMMETS ${scene.S.length}
+#define NB_TRIANGLES ${scene.T.length}
+static const Sommet SOMMETS[NB_SOMMETS] = {
+${liste(scene.S)}};
+static const Triangle TRIANGLES[NB_TRIANGLES] = {
+${liste(scene.T)}};
+${scene.mats.map((m, i) => `static const uint16_t TEX${i}[${m.px.length}] = {\n${bloc(m.px)}};`).join("\n")}
+static const Materiau MATERIAUX[${scene.mats.length}] = {
+${scene.mats.map((m, i) => `{TEX${i},${m.l},${m.h}}`).join(",\n")}};
+static const uint16_t FOND[${fond.length}] = {
+${bloc(fond)}};
+`;
+}
+
+// ---------------- Interface ----------------
+function dire(t, err) { $("message").textContent = t || ""; $("message").classList.toggle("erreur", !!err); }
+function infos() {
+  const f = tailleFlash(), trop = f > 2500000;
+  $("generer").disabled = trop;
+  $("infos").textContent = `${scene.T.length} triangles (${scene.origine} dans le modèle d'origine), ${scene.S.length} sommets, ${scene.mats.length} matériau(x)\nMémoire flash : ${(f/1024).toFixed(0)} Ko sur environ 2440 Ko disponibles` + (trop ? "\nTrop gros : passe les textures en 128 × 128." : "");
+}
+function majObjet() {
+  try { scene = preparer(source, options()); if (fond) infos(); dire(source.avis, !!source.avis); }
+  catch (e) { $("generer").disabled = true; dire(e.message, true); }
+}
+function majFond() { fond = preparerFond(imageFond, $("mode").value, +$("cap").value); if (scene) infos(); }
+const minuteur = {}, plusTard = (k, f) => { clearTimeout(minuteur[k]); minuteur[k] = setTimeout(f, 180); };
+function nommer(id, nom) { $(id).innerHTML = "<b></b><br>Cliquer pour changer"; $(id).firstChild.textContent = nom; }
+async function chargerObjet(fs) {
+  fs = [...fs];
+  if (!fs.length) return;
+  const g = fs.find(f => /\.glb$/i.test(f.name)), o = fs.find(f => /\.obj$/i.test(f.name));
+  try {
+    if (!g && !o) throw Error("Il faut un fichier .glb ou .obj (dans Blender : Fichier > Exporter > glTF 2.0).");
+    dire("Lecture du modèle…");
+    const s = g ? await lireGLB(await g.arrayBuffer()) : await lireOBJ(fs);
+    if (!s.mat.length) throw Error("Aucune face trouvée dans ce modèle.");
+    source = s; nomObjet = (g || o).name; rot = [1,0,0, 0,1,0, 0,0,1];
+    nommer("nObjet", nomObjet); majObjet();
+  } catch (e) { dire(e.message, true); }
+}
+async function chargerFond(fs) {
+  const f = fs[0];
+  if (!f) return;
+  try { imageFond = await createImageBitmap(f); } catch (e) { return dire("Image illisible : utilise un fichier PNG ou JPG.", true); }
+  nomFond = f.name; nommer("nFond", nomFond); majFond(); dire("");
+}
+for (const [z, i, f] of [["dObjet","fObjet",chargerObjet],["dFond","fFond",chargerFond]]) {
+  const d = $(z);
+  $(i).onchange = e => { f([...e.target.files]); e.target.value = ""; };
+  d.ondragover = e => { e.preventDefault(); d.classList.add("survol"); };
+  d.ondragleave = () => d.classList.remove("survol");
+  d.ondrop = e => { e.preventDefault(); d.classList.remove("survol"); f([...e.dataTransfer.files]); };
+}
+for (const r of document.querySelectorAll("input[type=range]")) {
+  const s = r.parentElement.querySelector("output"), m = () => s.value = r.value + ({amb: " %", cap: "°", taille: " px"}[r.id] || "");
+  m(); r.addEventListener("input", m);
+}
+$("tris").addEventListener("input", () => plusTard("o", majObjet));
+$("cap").addEventListener("input", () => plusTard("f", majFond));
+$("texo").onchange = majObjet;
+$("mode").onchange = majFond;
+for (const b of document.querySelectorAll("[data-axe]")) b.onclick = () => {
+  const R = [[1,0,0, 0,0,-1, 0,1,0], [0,0,1, 0,1,0, -1,0,0], [0,-1,0, 1,0,0, 0,0,1]][b.dataset.axe], n = [];
+  for (let l = 0; l < 3; l++) for (let c = 0; c < 3; c++) n.push(R[l*3]*rot[c] + R[l*3+1]*rot[3+c] + R[l*3+2]*rot[6+c]);
+  rot = n; majObjet();
+};
+$("secouer").onclick = () => { const a = Math.random()*6.28; w = [12*Math.sin(a), 9*(Math.random() < .5 ? -1 : 1), 12*Math.cos(a)]; };
+$("recentrer").onclick = () => { boitier = [1,0,0,0]; };
+let glisse = null;
+$("vue").onpointerdown = e => { glisse = [e.clientX, e.clientY]; $("vue").setPointerCapture(e.pointerId); };
+$("vue").onpointerup = $("vue").onpointercancel = () => { glisse = null; };
+$("vue").onpointermove = e => {
+  if (!glisse) return;
+  const dx = (e.clientX - glisse[0])*.004, dy = (e.clientY - glisse[1])*.004;
+  glisse = [e.clientX, e.clientY];
+  boitier = qn(qm(qm([Math.cos(dx), 0, Math.sin(dx), 0], boitier), [Math.cos(dy), Math.sin(dy), 0, 0]));
+};
+$("generer").onclick = async () => {
+  try {
+    if (window.showSaveFilePicker) {
+      const h = await showSaveFilePicker({suggestedName: "assets.h", types: [{description: "En-tête C", accept: {"text/plain": [".h"]}}]});
+      const s = await h.createWritable();
+      await s.write(genererAssets()); await s.close();
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([genererAssets()], {type: "text/plain"}));
+      a.download = "assets.h"; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+    dire("assets.h enregistré. Il doit remplacer celui du dossier « src », puis téléverse le programme.");
+  } catch (e) { if (e.name !== "AbortError") dire("Enregistrement impossible : " + e.message, true); }
+};
+source = demoObjet(); imageFond = demoFond();
+majObjet(); majFond();
+requestAnimationFrame(boucle);
+</script>
+</body>
+</html>
