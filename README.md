@@ -2,9 +2,9 @@
 
 Afficheur 3D interactif de poche, basé sur un ESP32-C3, qui fait flotter un personnage 3D au centre d'un décor à 360°. Grâce à son capteur de mouvement, la vue suit l'orientation du boîtier, et le personnage flotte librement. Quand on le secoue, il rebondit contre les parois de la bulle ; secoué plusieurs fois de suite, il pique une crise. Secoué longtemps, il se retourne vers toi, puis laisse la place au personnage suivant.
 
-![Monsieur le chat vu sous quatre angles](docs/apercu.png)
+![Monsieur Le Chat vu sous quatre angles](docs/apercu.png)
 
-*Images produites sur PC par le moteur de rendu du projet, avec Monsieur le chat et son décor.*
+*Images produites sur PC par le moteur de rendu du projet, avec Monsieur Le Chat et son décor.*
 
 ## Fonctionnalités
 
@@ -14,7 +14,7 @@ Afficheur 3D interactif de poche, basé sur un ESP32-C3, qui fait flotter un per
 - **Réaction au mouvement** : le personnage a de l'inertie. Quand on bouge le boîtier, il reste sur place et part à l'opposé, dans le sens et avec la force du mouvement. Secoué, il rebondit contre la paroi de la bulle, puis revient au centre. Si on fait tourner le boîtier, la bulle l'entraîne peu à peu et il continue de tourner sur sa lancée.
 - **Colère** : chaque secousse l'énerve, d'autant plus qu'elle est forte. Rien ne se voit au début, mais au bout de quelques secousses rapprochées (environ 4 bonnes secousses, moins si elles sont violentes), il pique une crise : il vrille, tremble et se cogne partout pendant 2,5 secondes. Laissé tranquille quelques secondes, il oublie sa colère.
 - **Regard** : au démarrage, il se tourne vers toi. Secoué sans arrêt pendant 3 secondes, il se retourne aussi vers toi et te fixe 2 secondes, même si tu continues. Une pause de plus de 0,7 seconde remet le compte à zéro.
-- **Plusieurs mondes** : trois personnages sont embarqués, chacun avec son décor. Toujours secoué à 7 secondes, on passe au suivant : Rei, puis Teto, puis Monsieur le chat, puis de nouveau Rei. Le nouveau venu apparaît calme, au centre, et te regarde. Au démarrage, c'est toujours Rei.
+- **Plusieurs mondes** : trois personnages sont embarqués, chacun avec son décor. Toujours secoué à 7 secondes, on passe au suivant : Rei, puis Teto, puis Monsieur Le Chat, puis de nouveau Rei. Le nouveau venu apparaît calme, au centre, et te regarde. Au démarrage, c'est toujours Rei.
 - **Rendu en entiers** : l'ESP32-C3 n'a pas d'unité de calcul flottant, donc les boucles de dessin n'en utilisent pas.
 
 ## Matériel
@@ -105,7 +105,7 @@ Les trois modèles embarqués sont dans `src/modeles/`.
 |---|---|
 | Rei Ayanami | [Rei Plush (Neon Genesis Evangelion)](https://sketchfab.com/3d-models/rei-plush-neon-genesis-evangelion-e1f655cae06849e4a4c3c71ffdbfa93c), sur Sketchfab |
 | Kasane Teto | [Kasane Teto Fatass Plush](https://sketchfab.com/3d-models/kasane-teto-fatass-plush-bd8157eb42a04161b2628e58dfd2a852), sur Sketchfab |
-| Monsieur le chat | Modèle original, fait sur Blender |
+| Monsieur Le Chat | Fait sur Blender |
 
 Rei et Teto appartiennent à leurs auteurs : consulte leur page Sketchfab pour les conditions d'utilisation.
 
