@@ -1,20 +1,21 @@
 # Buddy in a Bubble
 
-Afficheur 3D interactif de poche, basé sur un ESP32-C3, qui fait flotter un objet modélisé sur Blender au centre d'un décor à 360°. Grâce à son capteur de mouvement, la vue suit l'orientation du boîtier, et l'objet bascule quand on le secoue avant de revenir face à l'utilisateur.
+Afficheur 3D interactif de poche, basé sur un ESP32-C3, qui fait flotter un objet modélisé sur Blender au centre d'un décor à 360°. Grâce à son capteur de mouvement, la vue suit l'orientation du boîtier, et l'objet flotte librement. Quand on le secoue, il rebondit contre les parois de la bulle ; secoué trop souvent, il se fâche.
 
-![Le robot de démonstration vu sous quatre angles](docs/apercu.png)
+![Monsieur le chat vu sous quatre angles](docs/apercu.png)
 
-*Images produites sur PC par le moteur de rendu du projet, avec l'objet et le décor de démonstration.*
+*Images produites sur PC par le moteur de rendu du projet, avec Monsieur le chat et son décor.*
 
 ## Fonctionnalités
 
 - **Ton propre objet** : modèles `.glb` ou `.obj`, avec textures, simplifiés automatiquement si nécessaire.
 - **Ton propre décor** : panorama 360° ou image normale, projeté à l'intérieur d'une sphère.
 - **Convertisseur sans installation** : une page HTML avec aperçu en direct. Tout reste sur ton ordinateur.
-- **Réaction au mouvement** : l'objet reste droit par rapport à la gravité, part en vrille quand on le secoue, puis revient en place.
+- **Réaction au mouvement** : l'objet a de l'inertie. Quand on bouge le boîtier, il reste sur place et part à l'opposé, dans le sens et avec la force du mouvement. Secoué, il rebondit contre la paroi de la bulle, puis revient au centre. Si on fait tourner le boîtier, la bulle l'entraîne peu à peu et il continue de tourner sur sa lancée.
+- **Colère** : chaque secousse l'énerve un peu plus, d'autant plus qu'elle est forte. Secoué plusieurs fois de suite, il pique une crise : il tremble et se cogne partout. Il se calme tout seul si on le laisse tranquille.
+- **Regard** : secoué sans arrêt pendant 3 secondes, il se retourne vers toi et te fixe un moment, même si tu continues.
+- **Plusieurs mondes** : trois personnages sont embarqués, chacun avec son décor. Secoué sans arrêt pendant 7 secondes, on passe au suivant : Rei, puis Teto, puis Monsieur le chat, puis de nouveau Rei. Le nouveau venu apparaît au centre et te regarde.
 - **Rendu en entiers** : l'ESP32-C3 n'a pas d'unité de calcul flottant, donc les boucles de dessin n'en utilisent pas.
-
-> **État du projet** : le programme compile pour l'ESP32-C3, et le rendu comme la physique ont été testés sur PC. L'essai sur le matériel réel reste à faire.
 
 ## Matériel
 
@@ -48,23 +49,23 @@ La broche **DC est indispensable** : elle est parfois marquée A0 ou RS. Pour ut
 
 ## Installation
 
-1. Récupère le projet dans un dossier nommé `afficheur_3D`. L'IDE Arduino exige que le dossier porte le même nom que le fichier `.ino` :
+1. Récupère le projet. L'IDE Arduino exige que le dossier porte le même nom que le fichier `.ino`, ici `Buddy-in-a-bubble` :
 
    ```
-   git clone https://github.com/ouicmoijim/Buddy-in-a-bubble.git afficheur_3D
+   git clone https://github.com/ouicmoijim/Buddy-in-a-bubble.git
    ```
 
-   Si tu télécharges le ZIP, renomme le dossier extrait en `afficheur_3D`.
+   Si tu télécharges le ZIP, le dossier extrait s'appelle `Buddy-in-a-bubble-main` : renomme-le en `Buddy-in-a-bubble`.
 2. Dans l'IDE Arduino, installe la carte **esp32** (Espressif) et la bibliothèque **Adafruit ST7735 and ST7789 Library**, avec ses dépendances.
-3. Ouvre `afficheur_3D.ino` et règle le menu **Outils** :
+3. Ouvre `Buddy-in-a-bubble.ino` et règle le menu **Outils** :
    - Carte : **ESP32C3 Dev Module**
    - USB CDC On Boot : **Enabled**
-   - Partition Scheme : **Huge APP (3MB No OTA/1MB SPIFFS)**, sinon le programme est trop gros
+   - Partition Scheme : **Custom**. Le fichier `partitions.csv` du projet est alors utilisé : il donne 3,9 Mo au programme, assez pour plusieurs modèles et leurs décors. Avec ce choix, l'IDE ne vérifie plus la taille : le programme doit rester sous 4 128 768 octets (il en fait environ 3,3 millions avec les trois modèles).
    - Port : celui de ta carte
 4. Téléverse. Si la carte n'est pas détectée, maintiens BOOT, appuie sur RESET, puis relâche BOOT.
 5. Laisse le boîtier immobile une seconde au démarrage, pour la mise à zéro du gyroscope.
 
-Le robot de démonstration doit apparaître. Si le GY-521 n'est pas détecté, le décor défile tout seul : tu peux donc tester l'écran en premier.
+Rei doit apparaître. Si le GY-521 n'est pas détecté, le décor défile tout seul : tu peux donc tester l'écran en premier.
 
 ## Mettre ton objet et ton décor
 
@@ -80,10 +81,25 @@ Fichier > Exporter > **glTF 2.0 (.glb)**, format *glTF Binary*, compression déc
 ### Dans le convertisseur
 
 1. Ouvre `convertisseur.html` dans Chrome ou Edge.
-2. Dépose ton `.glb` et ton image de décor. Un panorama 360° (2:1, par exemple 2048 × 1024) donne la vraie bulle ; une image normale est répétée en miroir tout autour.
+2. Dépose ton `.glb` et ton image de décor. Un panorama 360° (2:1, par exemple 2048 × 1024) donne la vraie bulle ; une image normale est répétée en miroir tout autour. Pour une image normale, les boutons « Raccord en haut » et « Raccord en bas » choisissent comment elle se prolonge vers le ciel et le sol : *Fondu* (vers la couleur de son bord), *Couleur* (vers une couleur au choix), *Miroir* (reflet de l'image) ou *Étirer* (l'image va jusqu'au pôle).
 3. Règle la taille et la lumière avec l'aperçu.
-4. Clique sur **Enregistrer assets.h** et remplace `src/assets.h`.
-5. Téléverse à nouveau.
+4. Clique sur **Enregistrer assets.h**.
+5. Remplace un des modèles actuels : enregistre le fichier dans `src/modeles/` sous le nom de celui que tu veux remplacer (`rei.h`, `teto.h` ou `chat.h`), en écrasant l'ancien.
+6. Téléverse à nouveau.
+
+Pour **ajouter** un modèle au lieu d'en remplacer un, enregistre-le sous un nouveau nom, par exemple `src/modeles/robot.h`. Ajoute-le ensuite dans `src/modeles.h` : copie un des blocs `namespace` en changeant le nom et le fichier, puis ajoute ce nom à `LISTE_MODELES`. L'ordre de cette liste est celui dans lequel on passe d'un modèle à l'autre. Pour retirer un modèle, enlève son bloc et son nom.
+
+Chaque modèle et son décor prennent environ 1 Mo, dont 768 Ko pour le décor. Tous les modèles réunis doivent tenir dans environ 3,5 Mo : trois modèles complets, ou plus avec des décors partagés ou des textures en 128 × 128.
+
+### Modèles fournis
+
+Les trois modèles embarqués sont dans `src/modeles/`.
+
+| Modèle | Source |
+|---|---|
+| Rei Ayanami | [Rei Plush (Neon Genesis Evangelion)](https://sketchfab.com/3d-models/rei-plush-neon-genesis-evangelion-e1f655cae06849e4a4c3c71ffdbfa93c), sur Sketchfab |
+| Kasane Teto | [Kasane Teto Fatass Plush](https://sketchfab.com/3d-models/kasane-teto-fatass-plush-bd8157eb42a04161b2628e58dfd2a852), sur Sketchfab |
+| Monsieur le chat | Modèle original, fait sur Blender |
 
 ## Régler le sens du capteur
 
@@ -106,7 +122,13 @@ Si une ligne est fausse, corrige `AXE_DROITE`, `AXE_HAUT` et `AXE_VERS_TOI` dans
 | Image en négatif | `ECRAN_INVERSER true` |
 | Parasites à l'écran | `ECRAN_SPI_HZ 15000000` |
 | Pas assez fluide | `ECRAN_SPI_HZ 40000000`, et moins de triangles dans le convertisseur |
-| Trop ou pas assez de réaction | `SENSIBILITE`, `RESSORT`, `AMORTISSEMENT` |
+| Trop ou pas assez de réaction | `INERTIE`, `SENSIBILITE`, `SEUIL_SECOUSSE` |
+| Tourne trop ou pas assez longtemps sur sa lancée | `FREIN_FLOTTE`, `ENTRAINEMENT` |
+| Rebondit trop ou pas assez | `REBOND`, `RAYON_BULLE`, `GRAVITE_BULLE`, `DUREE_REBONDS`, `RETOUR_CENTRE` |
+| Se fâche trop vite ou jamais | `SECOUSSES_CRISE`, `COLERE_OUBLI`, `DUREE_CRISE` |
+| Se retourne vers toi trop tôt ou trop tard quand on le secoue | `DUREE_AGACEMENT`, `PAUSE_SECOUSSES` |
+| Change de personnage trop tôt ou trop tard | `DUREE_CHANGEMENT`, `PAUSE_SECOUSSES` |
+| Se tourne vers toi trop lentement ou trop vite | `RESSORT`, `AMORTISSEMENT`, `DUREE_REGARD` |
 | Le décor a dérivé de côté | Bouton **BOOT** pour recentrer |
 
 La dérive lente de gauche à droite est normale : le GY-521 n'a pas de boussole. Le haut et le bas, eux, ne dérivent pas.
@@ -115,10 +137,12 @@ La dérive lente de gauche à droite est normale : le GY-521 n'a pas de boussole
 
 | Fichier | Rôle |
 |---|---|
-| `afficheur_3D.ino` | Démarrage, lecture du capteur, boucle d'affichage |
+| `Buddy-in-a-bubble.ino` | Démarrage, lecture du capteur, boucle d'affichage |
 | `config.h` | Tous les réglages : broches, écran, capteur, comportement |
 | `rendu.h` | Moteur de rendu du décor et de l'objet |
 | `mouvement.h` | Orientation du boîtier et physique de l'objet |
-| `src/assets.h` | Objet et décor, générés par le convertisseur |
+| `src/modeles.h` | Liste des modèles embarqués, dans l'ordre de passage |
+| `src/modeles/` | Objets et décors, générés par le convertisseur |
+| `partitions.csv` | Découpage de la flash : 3,9 Mo pour le programme |
 | `src/types3d.h` | Format des données 3D |
 | `convertisseur.html` | Conversion et aperçu des modèles et des images |

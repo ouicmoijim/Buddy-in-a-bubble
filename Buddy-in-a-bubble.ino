@@ -3,8 +3,8 @@
 // Bibliotheque requise : "Adafruit ST7735 and ST7789 Library"
 // Menu Outils : Carte = ESP32C3 Dev Module
 //               USB CDC On Boot = Enabled
-//               Partition Scheme = Huge APP (3MB No OTA/1MB SPIFFS)
-// Les reglages sont dans config.h, l'objet et le decor dans src/assets.h
+//               Partition Scheme = Custom (utilise partitions.csv, 3,9 Mo pour le programme)
+// Les reglages sont dans config.h, les objets et leurs decors dans src/modeles.h
 
 #include <Arduino.h>
 #include <SPI.h>
@@ -30,7 +30,7 @@ Adafruit_ST7735 tft(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RES);
 // ---------- Donnees partagees entre la tache capteur et l'affichage ----------
 static portMUX_TYPE verrou = portMUX_INITIALIZER_UNLOCKED;
 static Quat partageQ = { 1, 0, 0, 0 };
-static V3 partageDv = { 0, 0, 0 }, partageAcc = { 0, 0, 0 };
+static V3 partageDv = { 0, 0, 0 }, partageAcc = { 0, 0, 0 }, partageRot = { 0, 0, 0 };
 static float partageChoc = 0;
 static volatile bool demandeRecentrage = false;
 static bool capteurOk = false;
@@ -109,8 +109,10 @@ static void tacheCapteur(void *) {
     V3 lin = boitier.maj(g - biais, a, dt);
     if (demandeRecentrage) { boitier.recentrer(); demandeRecentrage = false; }
     float n = norme(lin);
+    V3 rot = tourner(boitier.q, g - biais);   // vitesse de rotation du boitier, repere monde
     portENTER_CRITICAL(&verrou);
     partageQ = boitier.q;
+    partageRot = rot;
     partageAcc = a;
     if (n > 0.12f) partageDv = partageDv + lin * (9.81f * dt);
     if (n > partageChoc) partageChoc = n;
@@ -119,6 +121,7 @@ static void tacheCapteur(void *) {
 }
 
 static Objet objet;
+static int numeroModele = 0;
 
 void setup() {
   Serial.begin(115200);
@@ -134,6 +137,7 @@ void setup() {
   tft.fillScreen(ST77XX_BLACK);
   analogWrite(PIN_TFT_BL, LUMINOSITE);
 
+  objet.rayon = modele->taille;
   capteurOk = mpuDemarrer();
   if (capteurOk) xTaskCreate(tacheCapteur, "capteur", 4096, nullptr, 5, nullptr);
   else Serial.println("GY-521 introuvable : mode demonstration (verifie SDA, SCL, VCC, GND)");
@@ -152,25 +156,32 @@ void loop() {
   appuye = b;
 
   Quat q;
-  V3 dv = { 0, 0, 0 }, acc = { 0, 0, 0 };
+  V3 dv = { 0, 0, 0 }, acc = { 0, 0, 0 }, rot = { 0, 0, 0 };
   float choc = 0;
   if (capteurOk) {
     portENTER_CRITICAL(&verrou);
-    q = partageQ; dv = partageDv; choc = partageChoc; acc = partageAcc;
+    q = partageQ; dv = partageDv; choc = partageChoc; acc = partageAcc; rot = partageRot;
     partageDv = { 0, 0, 0 }; partageChoc = 0;
     portEXIT_CRITICAL(&verrou);
   } else {                            // sans capteur : le decor defile tout seul
     float c = (millis() % 20000) * (6.2831853f / 20000.0f) * 0.5f;
     q = { cosf(c), 0, sinf(c), 0 };
   }
-  objet.maj(q, dv, choc, random(0, 6283) * 0.001f, dt);
+  objet.maj(q, dv, rot, choc, random(0, 10000) * 1e-4f, random(0, 10000) * 1e-4f, dt);
+  if (objet.changement) {   // secoue longtemps : objet et decor suivants
+    objet.changement = false;
+    numeroModele = (numeroModele + 1) % NB_MODELES;
+    modele = MODELES[numeroModele];
+    objet.rayon = modele->taille;
+    if (INFOS_SERIE) Serial.printf("Modele suivant : %d sur %d\n", numeroModele + 1, NB_MODELES);
+  }
 
   int32_t R[3][3], M[3][3];
   versMatrice(q, R);
   versMatrice(unite(conj(q) * objet.q), M);
   float bob = sinf(objet.temps * 2.0f) * FLOTTEMENT_PX;
-  int32_t cx = LARG * 8 + (int32_t)(objet.pos.x * 16);
-  int32_t cy = HAUT * 8 - (int32_t)((objet.pos.y + bob) * 16);
+  int32_t cx = LARG * 8 + (int32_t)((objet.pos.x + objet.vibre.x) * 16);
+  int32_t cy = HAUT * 8 - (int32_t)((objet.pos.y + objet.vibre.y + bob) * 16);
 
   dessinerFond(R);
   dessinerObjet(M, cx, cy);
@@ -182,8 +193,9 @@ void loop() {
 
   images++;
   if (INFOS_SERIE && millis() - dernierInfo >= 1000) {
-    Serial.printf("%d images/s (rendu %lu ms, envoi %lu ms) | droite %+.1f  haut %+.1f  vers toi %+.1f g\n",
-                  images, (unsigned long)(t1 - t0) / 1000, (unsigned long)(micros() - t1) / 1000, acc.x, acc.y, acc.z);
+    Serial.printf("%d images/s (rendu %lu ms, envoi %lu ms) | droite %+.1f  haut %+.1f  vers toi %+.1f g | colere %d%%%s\n",
+                  images, (unsigned long)(t1 - t0) / 1000, (unsigned long)(micros() - t1) / 1000, acc.x, acc.y, acc.z,
+                  (int)(objet.colere * 100), objet.crise > 0 ? " CRISE !" : "");
     images = 0;
     dernierInfo = millis();
   }
