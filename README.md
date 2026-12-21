@@ -1,6 +1,6 @@
 # Buddy in a Bubble
 
-Afficheur 3D interactif de poche, basé sur un ESP32-C3, qui fait flotter un objet modélisé sur Blender au centre d'un décor à 360°. Grâce à son capteur de mouvement, la vue suit l'orientation du boîtier, et l'objet flotte librement. Quand on le secoue, il rebondit contre les parois de la bulle ; secoué trop souvent, il se fâche.
+Afficheur 3D interactif de poche, basé sur un ESP32-C3, qui fait flotter un personnage 3D au centre d'un décor à 360°. Grâce à son capteur de mouvement, la vue suit l'orientation du boîtier, et le personnage flotte librement. Quand on le secoue, il rebondit contre les parois de la bulle ; secoué plusieurs fois de suite, il pique une crise. Secoué longtemps, il se retourne vers toi, puis laisse la place au personnage suivant.
 
 ![Monsieur le chat vu sous quatre angles](docs/apercu.png)
 
@@ -8,13 +8,13 @@ Afficheur 3D interactif de poche, basé sur un ESP32-C3, qui fait flotter un obj
 
 ## Fonctionnalités
 
-- **Ton propre objet** : modèles `.glb` ou `.obj`, avec textures, simplifiés automatiquement si nécessaire.
-- **Ton propre décor** : panorama 360° ou image normale, projeté à l'intérieur d'une sphère.
+- **Ton propre personnage** : modèles `.glb` (depuis Blender, par exemple) ou `.obj`, avec textures, simplifiés automatiquement si nécessaire.
+- **Ton propre décor** : panorama 360° ou image normale, projeté tout autour de la bulle.
 - **Convertisseur sans installation** : une page HTML avec aperçu en direct. Tout reste sur ton ordinateur.
-- **Réaction au mouvement** : l'objet a de l'inertie. Quand on bouge le boîtier, il reste sur place et part à l'opposé, dans le sens et avec la force du mouvement. Secoué, il rebondit contre la paroi de la bulle, puis revient au centre. Si on fait tourner le boîtier, la bulle l'entraîne peu à peu et il continue de tourner sur sa lancée.
-- **Colère** : chaque secousse l'énerve un peu plus, d'autant plus qu'elle est forte. Secoué plusieurs fois de suite, il pique une crise : il tremble et se cogne partout. Il se calme tout seul si on le laisse tranquille.
-- **Regard** : secoué sans arrêt pendant 3 secondes, il se retourne vers toi et te fixe un moment, même si tu continues.
-- **Plusieurs mondes** : trois personnages sont embarqués, chacun avec son décor. Secoué sans arrêt pendant 7 secondes, on passe au suivant : Rei, puis Teto, puis Monsieur le chat, puis de nouveau Rei. Le nouveau venu apparaît au centre et te regarde.
+- **Réaction au mouvement** : le personnage a de l'inertie. Quand on bouge le boîtier, il reste sur place et part à l'opposé, dans le sens et avec la force du mouvement. Secoué, il rebondit contre la paroi de la bulle, puis revient au centre. Si on fait tourner le boîtier, la bulle l'entraîne peu à peu et il continue de tourner sur sa lancée.
+- **Colère** : chaque secousse l'énerve, d'autant plus qu'elle est forte. Rien ne se voit au début, mais au bout de quelques secousses rapprochées (environ 4 bonnes secousses, moins si elles sont violentes), il pique une crise : il vrille, tremble et se cogne partout pendant 2,5 secondes. Laissé tranquille quelques secondes, il oublie sa colère.
+- **Regard** : au démarrage, il se tourne vers toi. Secoué sans arrêt pendant 3 secondes, il se retourne aussi vers toi et te fixe 2 secondes, même si tu continues. Une pause de plus de 0,7 seconde remet le compte à zéro.
+- **Plusieurs mondes** : trois personnages sont embarqués, chacun avec son décor. Toujours secoué à 7 secondes, on passe au suivant : Rei, puis Teto, puis Monsieur le chat, puis de nouveau Rei. Le nouveau venu apparaît calme, au centre, et te regarde. Au démarrage, c'est toujours Rei.
 - **Rendu en entiers** : l'ESP32-C3 n'a pas d'unité de calcul flottant, donc les boucles de dessin n'en utilisent pas.
 
 ## Matériel
@@ -63,15 +63,21 @@ La broche **DC est indispensable** : elle est parfois marquée A0 ou RS. Pour ut
    - Partition Scheme : **Custom**. Le fichier `partitions.csv` du projet est alors utilisé : il donne 3,9 Mo au programme, assez pour plusieurs modèles et leurs décors. Avec ce choix, l'IDE ne vérifie plus la taille : le programme doit rester sous 4 128 768 octets (il en fait environ 3,3 millions avec les trois modèles).
    - Port : celui de ta carte
 4. Téléverse. Si la carte n'est pas détectée, maintiens BOOT, appuie sur RESET, puis relâche BOOT.
-5. Laisse le boîtier immobile une seconde au démarrage, pour la mise à zéro du gyroscope.
+5. Laisse le boîtier immobile une seconde au démarrage, pour la mise à zéro du gyroscope. Ensuite, il se recale tout seul chaque fois que le boîtier reste posé.
 
-Rei doit apparaître. Si le GY-521 n'est pas détecté, le décor défile tout seul : tu peux donc tester l'écran en premier.
+Rei doit apparaître. Si le GY-521 n'est pas détecté, le décor défile tout seul et le moniteur série l'indique : tu peux donc tester l'écran en premier.
 
 ## Mettre ton objet et ton décor
 
 ### Depuis Blender
 
-Fichier > Exporter > **glTF 2.0 (.glb)**, format *glTF Binary*, compression décochée.
+Fichier > Exporter > **glTF 2.0 (.glb)** :
+
+- Format : *glTF Binary*, pour que les textures soient incluses dans le fichier. Compression décochée.
+- *Data > Mesh* : coche **Apply Modifiers**. Sinon, les modificateurs comme Mirror ou Solidify sont ignorés, et il peut manquer la moitié du personnage.
+- Si ton personnage a un squelette et que tu veux garder sa pose, décoche *Data > Armature > Use Rest Position*, ou décoche *Skinning* pour figer la pose dans le maillage.
+
+Autres points :
 
 - L'avant de l'objet doit regarder vers -Y (vue de face, pavé numérique 1). Sinon, utilise les boutons « Pivoter » du convertisseur.
 - Seule la *Base Color* du Principled BSDF est utilisée, en couleur unie ou en image. Les matériaux procéduraux et les couleurs de sommets doivent d'abord être « bakés » dans une image.
@@ -89,7 +95,7 @@ Fichier > Exporter > **glTF 2.0 (.glb)**, format *glTF Binary*, compression déc
 
 Pour **ajouter** un modèle au lieu d'en remplacer un, enregistre-le sous un nouveau nom, par exemple `src/modeles/robot.h`. Ajoute-le ensuite dans `src/modeles.h` : copie un des blocs `namespace` en changeant le nom et le fichier, puis ajoute ce nom à `LISTE_MODELES`. L'ordre de cette liste est celui dans lequel on passe d'un modèle à l'autre. Pour retirer un modèle, enlève son bloc et son nom.
 
-Chaque modèle et son décor prennent environ 1 Mo, dont 768 Ko pour le décor. Tous les modèles réunis doivent tenir dans environ 3,5 Mo : trois modèles complets, ou plus avec des décors partagés ou des textures en 128 × 128.
+Chaque modèle et son décor prennent environ 1 Mo, dont 768 Ko pour le décor ; le convertisseur affiche la taille exacte. Tous les modèles réunis doivent tenir dans environ 3,5 Mo. Les trois modèles actuels en occupent déjà la plus grande partie : pour en ajouter un quatrième, retires-en un. Passer les textures en 128 × 128 dans le convertisseur fait un peu de place, mais pas celle du décor.
 
 ### Modèles fournis
 
@@ -100,6 +106,8 @@ Les trois modèles embarqués sont dans `src/modeles/`.
 | Rei Ayanami | [Rei Plush (Neon Genesis Evangelion)](https://sketchfab.com/3d-models/rei-plush-neon-genesis-evangelion-e1f655cae06849e4a4c3c71ffdbfa93c), sur Sketchfab |
 | Kasane Teto | [Kasane Teto Fatass Plush](https://sketchfab.com/3d-models/kasane-teto-fatass-plush-bd8157eb42a04161b2628e58dfd2a852), sur Sketchfab |
 | Monsieur le chat | Modèle original, fait sur Blender |
+
+Rei et Teto appartiennent à leurs auteurs : consulte leur page Sketchfab pour les conditions d'utilisation.
 
 ## Régler le sens du capteur
 
@@ -117,18 +125,21 @@ Si une ligne est fausse, corrige `AXE_DROITE`, `AXE_HAUT` et `AXE_VERS_TOI` dans
 
 | Problème | Solution |
 |---|---|
+| « Sketch too big » ou « text section exceeds available space » | Partition Scheme : **Custom** (voir Installation) |
 | Écran blanc ou noir | Vérifie le câblage de DC, CS, RES et BL |
 | Rouge et bleu inversés, bord décalé | `ECRAN_TYPE` : essaie `INITR_GREENTAB` ou `INITR_REDTAB` |
 | Image en négatif | `ECRAN_INVERSER true` |
 | Parasites à l'écran | `ECRAN_SPI_HZ 15000000` |
 | Pas assez fluide | `ECRAN_SPI_HZ 40000000`, et moins de triangles dans le convertisseur |
+| Des parties du personnage disparaissent | Dans le convertisseur, coche « Afficher les deux côtés des faces » |
+| Personnage sans texture | Exporte en *glTF Binary* et vérifie que l'image est branchée sur la *Base Color* |
 | Trop ou pas assez de réaction | `INERTIE`, `SENSIBILITE`, `SEUIL_SECOUSSE` |
 | Tourne trop ou pas assez longtemps sur sa lancée | `FREIN_FLOTTE`, `ENTRAINEMENT` |
 | Rebondit trop ou pas assez | `REBOND`, `RAYON_BULLE`, `GRAVITE_BULLE`, `DUREE_REBONDS`, `RETOUR_CENTRE` |
-| Se fâche trop vite ou jamais | `SECOUSSES_CRISE`, `COLERE_OUBLI`, `DUREE_CRISE` |
+| Pique sa crise trop vite ou jamais | `SECOUSSES_CRISE`, `COLERE_OUBLI`, `DUREE_CRISE`, `TREMBLEMENT_PX` |
 | Se retourne vers toi trop tôt ou trop tard quand on le secoue | `DUREE_AGACEMENT`, `PAUSE_SECOUSSES` |
 | Change de personnage trop tôt ou trop tard | `DUREE_CHANGEMENT`, `PAUSE_SECOUSSES` |
-| Se tourne vers toi trop lentement ou trop vite | `RESSORT`, `AMORTISSEMENT`, `DUREE_REGARD` |
+| Se tourne vers toi trop lentement, trop vite, ou te fixe trop peu longtemps | `RESSORT`, `AMORTISSEMENT`, `DUREE_REGARD` |
 | Le décor a dérivé de côté | Bouton **BOOT** pour recentrer |
 
 La dérive lente de gauche à droite est normale : le GY-521 n'a pas de boussole. Le haut et le bas, eux, ne dérivent pas.
@@ -142,7 +153,8 @@ La dérive lente de gauche à droite est normale : le GY-521 n'a pas de boussole
 | `rendu.h` | Moteur de rendu du décor et de l'objet |
 | `mouvement.h` | Orientation du boîtier et physique de l'objet |
 | `src/modeles.h` | Liste des modèles embarqués, dans l'ordre de passage |
-| `src/modeles/` | Objets et décors, générés par le convertisseur |
-| `partitions.csv` | Découpage de la flash : 3,9 Mo pour le programme |
+| `src/modeles/` | Objets et décors générés par le convertisseur (`rei.h`, `teto.h`, `chat.h`), plus deux petits fichiers techniques (`fin.h`, `types3d.h`) à ne pas supprimer |
 | `src/types3d.h` | Format des données 3D |
+| `partitions.csv` | Découpage de la flash : 3,9 Mo pour le programme |
 | `convertisseur.html` | Conversion et aperçu des modèles et des images |
+| `docs/apercu.png` | Image d'aperçu de ce README |
