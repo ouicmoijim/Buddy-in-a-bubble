@@ -158,3 +158,7 @@ La dérive lente de gauche à droite est normale : le GY-521 n'a pas de boussole
 | `partitions.csv` | Découpage de la flash : 3,9 Mo pour le programme |
 | `convertisseur.html` | Conversion et aperçu des modèles et des images |
 | `docs/apercu.png` | Image d'aperçu de ce README |
+
+## Mon site
+
+Tu peux secouer Monsieur Le Chat dans ton navigateur sur [mon site](https://jimtrepaniermartel.ocmj.workers.dev/projets/electronique/#buddy-in-a-bubble), avec mes autres projets.
